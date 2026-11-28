@@ -57,28 +57,35 @@ class AirPlayVideoPlayer(
             onEnded?.invoke()
         }
         override fun onPlaybackStateChanged(state: Int) {
-            // Hold at the end instead of ending the session: the sender decides what follows.
-            // It says what it wants through PUT /setProperty?actionAtItemEnd, AVPlayer's enum.
-            // UxPlay accepts the property but doesn't act on it (http_handler_set_property in
-            // UxPlay's lib/http_handlers.h). Apple's AVFoundation header (AVPlayer.h,
-            // AVPlayerActionAtItemEnd):
+            // At the end of the media, hold instead of ending the session, and let the
+            // sender decide what happens next.
+            //
+            // Why not end it: onEnded sets the finished sentinel (duration -1, see
+            // _stopInternal). UxPlay answers the sender's next GET /playback-info by closing
+            // the connection and resetting with RESET_TYPE_HLS_SHUTDOWN
+            // (http_handler_playback_info in UxPlay's lib/http_handlers.h), and iOS then
+            // drops the whole mirroring session.
+            //
+            // What the sender asks for: before playback it sends
+            // PUT /setProperty?actionAtItemEnd with a value of AVPlayer's enum. UxPlay accepts
+            // the property but doesn't act on it (http_handler_set_property, same file).
+            // Apple's AVFoundation header (AVPlayer.h, AVPlayerActionAtItemEnd):
             //   AVPlayerActionAtItemEndPause = 1: "when an AVPlayerItem reaches its end time the
             //   player will automatically pause (which is to say, the player's rate will
             //   automatically be set to 0)."
             //   AVPlayerActionAtItemEndNone = 2: "the player will take no action".
-            // A looping web <video> restarts itself: WebKit's
+            // Holding matches both: the sender's polls see position == duration at rate 0.
+            //
+            // What happens next: a looping web <video> restarts itself, in WebKit's
             // HTMLMediaElement::handlePlaybackPositionChanged (Source/WebCore/html/
-            // HTMLMediaElement.cpp) "If the media element has a loop attribute specified ...
+            // HTMLMediaElement.cpp): "If the media element has a loop attribute specified ...
             // then seek to the earliest possible position of the media resource".
-            // Observation, no official doc available (iOS 27, looping web <video>): that seek
-            // arrives as /scrub?position=0 then /rate?value=1, and actionAtItemEnd = 1, which
-            // WebKit doesn't set (AVPlayer's own default, undocumented). Leaving full screen
-            // sends /stop.
-            // Ending here instead sets the finished sentinel (duration -1, see _stopInternal),
-            // and UxPlay answers the sender's next GET /playback-info by closing the
-            // connection and resetting with RESET_TYPE_HLS_SHUTDOWN (http_handler_playback_info
-            // in lib/http_handlers.h); iOS then dropped the whole mirroring session. Held, the
-            // polls report position == duration at rate 0.
+            //
+            // Observation, no official doc available (iOS 27, looping web <video>): the iPhone
+            // sends actionAtItemEnd = 1. WebKit doesn't set it, so it is presumably AVPlayer's
+            // own default. The loop's seek arrives as /scrub?position=0 followed by
+            // /rate?value=1. When the user leaves full screen, the iPhone sends /stop, which
+            // ends the video session, and iOS then resumes mirroring.
             if (state == Player.STATE_ENDED) _reportPlaybackInfo()
         }
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
