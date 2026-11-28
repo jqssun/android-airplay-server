@@ -28,7 +28,11 @@ data class PlaybackSnapshot(
 )
 
 // exoplayer calls stay on the main thread; native only reads the onPlaybackInfo snapshot
-class AirPlayVideoPlayer(private val context: Context) {
+class AirPlayVideoPlayer(
+    private val context: Context,
+    // tests pass a player that plays fake media on a fake clock
+    private val buildPlayer: (Context) -> ExoPlayer = { ExoPlayer.Builder(it).build() },
+) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
@@ -53,7 +57,29 @@ class AirPlayVideoPlayer(private val context: Context) {
             onEnded?.invoke()
         }
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_ENDED) onEnded?.invoke()
+            // Hold at the end instead of ending the session: the sender decides what follows.
+            // It says what it wants through PUT /setProperty?actionAtItemEnd, AVPlayer's enum.
+            // UxPlay accepts the property but doesn't act on it (http_handler_set_property in
+            // UxPlay's lib/http_handlers.h). Apple's AVFoundation header (AVPlayer.h,
+            // AVPlayerActionAtItemEnd):
+            //   AVPlayerActionAtItemEndPause = 1: "when an AVPlayerItem reaches its end time the
+            //   player will automatically pause (which is to say, the player's rate will
+            //   automatically be set to 0)."
+            //   AVPlayerActionAtItemEndNone = 2: "the player will take no action".
+            // A looping web <video> restarts itself: WebKit's
+            // HTMLMediaElement::handlePlaybackPositionChanged (Source/WebCore/html/
+            // HTMLMediaElement.cpp) "If the media element has a loop attribute specified ...
+            // then seek to the earliest possible position of the media resource".
+            // Observation, no official doc available (iOS 27, looping web <video>): that seek
+            // arrives as /scrub?position=0 then /rate?value=1, and actionAtItemEnd = 1, which
+            // WebKit doesn't set (AVPlayer's own default, undocumented). Leaving full screen
+            // sends /stop.
+            // Ending here instead sets the finished sentinel (duration -1, see _stopInternal),
+            // and UxPlay answers the sender's next GET /playback-info by closing the
+            // connection and resetting with RESET_TYPE_HLS_SHUTDOWN (http_handler_playback_info
+            // in lib/http_handlers.h); iOS then dropped the whole mirroring session. Held, the
+            // polls report position == duration at rate 0.
+            if (state == Player.STATE_ENDED) _reportPlaybackInfo()
         }
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             // duration is usually established here (esp. hls): report so the held /play releases
@@ -72,7 +98,7 @@ class AirPlayVideoPlayer(private val context: Context) {
     fun play(location: String, startPositionSeconds: Float) = mainHandler.post {
         // recycling must not report the stopped sentinel: senders poll right after /play
         _stopInternal(reportStopped = false)
-        val p = ExoPlayer.Builder(context).build().also {
+        val p = buildPlayer(context).also {
             it.addListener(_listener)
             pendingSurface?.let { s -> it.setVideoSurface(s) }
             it.volume = clientGain
