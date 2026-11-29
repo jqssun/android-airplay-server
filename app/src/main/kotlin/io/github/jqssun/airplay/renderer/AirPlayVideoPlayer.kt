@@ -76,14 +76,15 @@ class AirPlayVideoPlayer(
             //   AVPlayerActionAtItemEndNone = 2: "the player will take no action".
             // Holding matches both: the sender's polls see position == duration at rate 0.
             //
-            // What happens next: a looping web <video> restarts itself, in WebKit's
-            // HTMLMediaElement::handlePlaybackPositionChanged (Source/WebCore/html/
-            // HTMLMediaElement.cpp): "If the media element has a loop attribute specified ...
-            // then seek to the earliest possible position of the media resource".
+            // What happens next is up to the sender. A looping web <video>, for example,
+            // restarts itself, in WebKit's HTMLMediaElement::handlePlaybackPositionChanged
+            // (Source/WebCore/html/HTMLMediaElement.cpp): "If the media element has a loop
+            // attribute specified ... then seek to the earliest possible position of the
+            // media resource".
             //
-            // Observation, no official doc available (iOS 27, looping web <video>): the iPhone
-            // sends actionAtItemEnd = 1. WebKit doesn't set it, so it is presumably AVPlayer's
-            // own default. The loop's seek arrives as /scrub?position=0 followed by
+            // Observation, no official doc available (iOS 27, web <video> in full screen):
+            // the iPhone sends actionAtItemEnd = 1. WebKit doesn't set it, so it is presumably
+            // AVPlayer's own default. A loop's seek arrives as /scrub?position=0 followed by
             // /rate?value=1. When the user leaves full screen, the iPhone sends /stop, which
             // ends the video session, and iOS then resumes mirroring.
             if (state == Player.STATE_ENDED) _reportPlaybackInfo()
