@@ -33,6 +33,7 @@ A fully featured free and open-source implementation of AirPlay for Android that
 - Debug overlay with real-time statistics (FPS, bitrate, codec, resolution, frame count, audio volume, etc.)
 - Android native media session integration with notification controls
 - Wired secondary display for macOS/iPadOS devices over USB tethering
+- Automatic screen wake when launch-on-connect brings the receiver forward. On supported TV boxes, this can also wake the TV over HDMI-CEC when enabled on both devices; manual app opens do not request screen wake.
 
 > [!WARNING]
 > DRM content (e.g. from the Apple TV application) is not supported.

@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        _turnScreenOn(intent.getBooleanExtra(AirPlayService.EXTRA_AUTO_LAUNCH, false))
 
         val missing = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !_granted(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -186,6 +188,34 @@ class MainActivity : ComponentActivity() {
     private fun _shouldAutoPip(): Boolean =
         viewModel.serverState.value == AirPlayService.ServerState.RUNNING &&
             viewModel.connectionCount.value > 0
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        _turnScreenOn(intent.getBooleanExtra(AirPlayService.EXTRA_AUTO_LAUNCH, false))
+    }
+
+    // Only service launches wake the screen. HDMI-CEC wake depends on the TV box.
+    private fun _turnScreenOn(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+
+            // Older TVs may ignore the window flag when reusing an already drawn activity.
+            // Wake briefly; the normal keep-screen-on preference controls playback afterward.
+            val power = getSystemService(PowerManager::class.java)
+            if (on && !power.isInteractive) {
+                @Suppress("DEPRECATION")
+                power.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "$packageName:airplay-wake"
+                ).acquire(3_000L)
+            }
+        }
+    }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
