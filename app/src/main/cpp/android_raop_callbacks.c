@@ -14,6 +14,9 @@
 #define TAG "AirPlayNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+// stands in for everything after "<scheme>://" in a logged video URL, which names
+// what the user is watching; same text as AirPlayService.REDACTED
+#define REDACTED "[REDACTED]"
 
 static JNIEnv *_get_env(android_callback_ctx_t *ctx) {
     JNIEnv *env = NULL;
@@ -303,7 +306,9 @@ static bool _check_register(void *cls, const char *pk_str) {
 
 static void _video_play(void *cls, const char *location, const float start_position) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
-    LOGI("video_play: %s @ %.2fs", location ? location : "(null)", start_position);
+    const char *scheme_end = location ? strstr(location, "://") : NULL;
+    LOGI("video_play: %.*s://" REDACTED " @ %.2fs",
+         scheme_end ? (int)(scheme_end - location) : 0, location ? location : "", start_position);
     pthread_mutex_lock(&ctx->playback_info_lock);
     ctx->play_ready = 0;
     pthread_mutex_unlock(&ctx->playback_info_lock);
