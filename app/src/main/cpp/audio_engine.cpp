@@ -39,6 +39,7 @@ struct AudioConfig {
     const bool realtimePriority; // decoder: request realtime priority
     const bool lowLatency;       // low-latency decoder + oboe low-latency output
     const bool benchmarkLog;     // periodically log decoder stats
+    const bool syncToSender;     // play audio-only streams at sender timestamps
 };
 
 struct CodecFormat {
@@ -154,6 +155,15 @@ struct AudioEngine {
             // codec switch is definitely a discontinuity
             mTimeline->reanchorTracker();
         }
+        // sync audio-only streams; mirroring (AAC-ELD) stays on arrival
+        // because video is rendered on arrival too
+        mTimeline->setSync(mApplied->syncToSender && ct != CT_AAC_ELD);
+        const int64_t nowNs = monoNs();
+        if (nowNs >= mLatencyRefreshAtNs) {
+            if (mOutput) mOutput->refreshLatency();
+            mLatencyRefreshAtNs = nowNs + LATENCY_REFRESH_NS;
+        }
+
         if (mDecoder.decoder && !mDecoder.decoder->decode(data, len, ptsNs))
             mDecodeErrors.fetch_add(1, std::memory_order_relaxed);
     }
@@ -205,6 +215,8 @@ private:
     CreatedDecoder mDecoder;
     static constexpr int64_t DECODER_RETRY_NS = 1'000'000'000LL;
     int64_t mRetryAtNs = 0;  // earliest retry of failed decoder
+    static constexpr int64_t LATENCY_REFRESH_NS = 500'000'000LL;
+    int64_t mLatencyRefreshAtNs = 0;  // decode-thread only: next output latency measurement
 
     // wanted config per codec, keyed by ctIndex
     static constexpr int NUM_CT = 3;
@@ -234,10 +246,11 @@ void audio_engine_set_default_stream_values(int sampleRate, int framesPerBurst) 
 
 bool audio_engine_configure(AudioEngine *engine, int cushionMs, int percentilePct,
                             int oboeBufferFrames, bool forceSwAlac, bool forceSwAac,
-                            bool realtimePriority, bool lowLatency, bool benchmarkLog) {
+                            bool realtimePriority, bool lowLatency, bool benchmarkLog,
+                            bool syncToSender) {
     if (!engine) return false;
     return engine->configure({cushionMs, percentilePct, oboeBufferFrames, forceSwAlac, forceSwAac,
-                              realtimePriority, lowLatency, benchmarkLog});
+                              realtimePriority, lowLatency, benchmarkLog, syncToSender});
 }
 
 void audio_engine_set_client_gain(AudioEngine *engine, float gain) {

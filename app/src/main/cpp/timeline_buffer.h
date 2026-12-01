@@ -213,9 +213,24 @@ public:
           // ring can't be reallocated mid-stream: size for worst-case backlog, i.e. cap
           // of largest reachable cushion + one throttle window of overshoot (trims are
           // throttled), 2x slack
-          mRing(2 * capOf(mTracker.ceil()) + (size_t)sampleRate * TRIM_THROTTLE_MS / 1000 * channels) {}
+          // + sync headroom: sender-timestamp sync holds audio until its presentation time
+          mRing(2 * capOf(mTracker.ceil())
+                + (size_t)sampleRate * (TRIM_THROTTLE_MS + SYNC_HEADROOM_MS) / 1000 * channels) {}
 
-    void noteOutputBufferFrames(int frames) { mTracker.noteOutputBufferFrames(frames); }
+    void noteOutputBufferFrames(int frames) {
+        mTracker.noteOutputBufferFrames(frames);
+        mOutputBufferNs.store((int64_t)frames * NS_PER_SEC / mSampleRate, std::memory_order_relaxed);
+    }
+
+    // measured output latency (frame written now -> audible); 0 = unknown, use buffer size
+    void noteOutputLatencyNs(int64_t ns) { mOutputLatencyNs.store(ns, std::memory_order_relaxed); }
+
+    /*
+     * sender-timestamp sync: play each packet at its presentation time by holding early
+     * audio (silence) and dropping late audio. off = play on arrival behind the jitter
+     * cushion. any thread
+     */
+    void setSync(bool on) { mSync.store(on, std::memory_order_relaxed); }
 
     // producer: push samples
     void write(const int16_t *pcm, size_t samples, int64_t ptsNs) {
@@ -241,7 +256,31 @@ public:
         // no-op in static-cushion mode
         mTracker.observe(ptsNs, monoNs(), durNs);
 
-        if (gapNs > MAX_GAP_NS || gapNs < -MAX_GAP_NS) {
+        bool synced = false;
+        if (mSync.load(std::memory_order_relaxed)) {
+            // lead > 0: packet early, < 0: late, relative to when the write head plays
+            const int64_t leadNs = ptsNs - playoutHeadNs();
+            const int64_t tolNs = std::max(SYNC_TOLERANCE_NS, mOutputBufferNs.load(std::memory_order_relaxed));
+            if (leadNs < -tolNs && mSyncDroppedNs < SYNC_MAX_DROP_NS) {
+                // late: drop so we catch up. bounded so a sender whose timestamps are
+                // always in the past degrades to play-on-arrival instead of silence
+                mSyncDroppedNs += durNs;
+                mExpectedPtsNs = ptsNs + durNs;
+                mMetrics.countDrop();
+                return;
+            }
+            if (leadNs >= -tolNs) mSyncDroppedNs = 0;
+            if (leadNs > tolNs && leadNs < SYNC_MAX_LEAD_NS) {
+                // early: hold it back with silence until its presentation time
+                writeSilenceFrames((size_t)(leadNs * mSampleRate / NS_PER_SEC));
+                mMetrics.countSilence();
+                synced = true;
+            }
+        }
+
+        if (synced) {
+            // already placed on the wall-clock timeline
+        } else if (gapNs > MAX_GAP_NS || gapNs < -MAX_GAP_NS) {
             // discontinuity: write immediately. new sound after long silence resets
             // backlog to ideal size (less latency); on clock resync we keep the sound
         } else if (gapNs > SLACK_NS) {
@@ -263,6 +302,20 @@ public:
         const size_t need = (size_t)frames * mChannels;
         const size_t tuned = mTracker.target();
         const int64_t now = monoNs();
+
+        // sync mode: producer schedules audio on the wall clock (silence included), so
+        // no prebuffer and no trimming; just play what's there
+        if (mSync.load(std::memory_order_relaxed)) {
+            mPriming = false;
+            const size_t got = mRing.read(out, need);
+            if (got < need) {
+                memset(out + got, 0, (need - got) * sizeof(int16_t));
+                // empty ring between sounds is normal here, only count a cut-off sound
+                if (got > 0) mMetrics.countUnderrun();
+                mUnderran.store(true, std::memory_order_relaxed);
+            }
+            return;
+        }
 
         // bound latency: cap tracks tuned cushion live so a calmed link sheds latency
         // without an underrun. each trim costs a glitch, so be conservative: trim only
@@ -346,6 +399,14 @@ public:
 
 private:
 
+    // estimated wall-clock (CLOCK_REALTIME) time the next written sample becomes audible
+    int64_t playoutHeadNs() const {
+        const int64_t availNs = (int64_t)(mRing.available() / mChannels) * NS_PER_SEC / mSampleRate;
+        int64_t outNs = mOutputLatencyNs.load(std::memory_order_relaxed);
+        if (outNs <= 0) outNs = mOutputBufferNs.load(std::memory_order_relaxed);
+        return realNs() + availNs + outNs;
+    }
+
     // latency ceiling for cushion: 2x, but never below TRIM_FLOOR_MS so tiny cushion
     // still gets slack before a trim (trim costs a glitch)
     size_t capOf(size_t cushionSamples) const {
@@ -369,6 +430,10 @@ private:
     static constexpr int64_t TRIM_THROTTLE_NS = (int64_t)TRIM_THROTTLE_MS * 1'000'000LL;
     static constexpr int TRIM_SUSTAIN_MS = 2000;         // backlog must exceed cap this long before trim
     static constexpr int64_t TRIM_SUSTAIN_NS = (int64_t)TRIM_SUSTAIN_MS * 1'000'000LL;
+    static constexpr int SYNC_HEADROOM_MS = 4000;                // ring room for audio held until its time
+    static constexpr int64_t SYNC_TOLERANCE_NS = 40'000'000LL;   // ignore smaller sync errors (callback granularity)
+    static constexpr int64_t SYNC_MAX_LEAD_NS = 3'000'000'000LL; // further ahead = bogus timestamp, don't wait
+    static constexpr int64_t SYNC_MAX_DROP_NS = 500'000'000LL;   // stop dropping late audio after this much
 
     const int mSampleRate;
     const int mChannels;
@@ -380,6 +445,10 @@ private:
     int64_t mLastTrimBlockNs = 0;        // consumer-only: last trim/underrun time (trim throttle)
     int64_t mAboveCapSinceNs = 0;        // consumer-only: when backlog first exceeded cap (0 = under)
     std::atomic<bool> mUnderran{false};  // consumer->producer: underrun happened
+    std::atomic<bool> mSync{false};      // sender-timestamp sync on (see setSync)
+    std::atomic<int64_t> mOutputBufferNs{0};   // oboe buffer duration
+    std::atomic<int64_t> mOutputLatencyNs{0};  // measured oboe output latency, 0 = unknown
+    int64_t mSyncDroppedNs = 0;          // producer-only: consecutive late audio dropped
 
     int64_t mExpectedPtsNs = 0;          // presentation time expected at write head
 };

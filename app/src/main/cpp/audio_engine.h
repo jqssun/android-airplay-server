@@ -25,7 +25,8 @@ void audio_engine_set_default_stream_values(int sampleRate, int framesPerBurst);
 /* change engine config; any thread */
 bool audio_engine_configure(AudioEngine *engine, int cushionMs, int percentilePct,
                             int oboeBufferFrames, bool forceSwAlac, bool forceSwAac,
-                            bool realtimePriority, bool lowLatency, bool benchmarkLog);
+                            bool realtimePriority, bool lowLatency, bool benchmarkLog,
+                            bool syncToSender);
 
 /* sender volume as linear output gain, 1 = unity */
 void audio_engine_set_client_gain(AudioEngine *engine, float gain);

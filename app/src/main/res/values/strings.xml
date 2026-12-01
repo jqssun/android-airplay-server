@@ -169,6 +169,8 @@
     <string name="setting_audio_delay">Override audio delay</string>
     <string name="setting_audio_delay_desc">Set a custom audio latency reported to sender</string>
     <string name="audio_delay_value">%dms</string>
+    <string name="setting_audio_sync">Sync audio to sender</string>
+    <string name="setting_audio_sync_desc">Play audio-only streams at the time scheduled by sender instead of on arrival</string>
     <string name="setting_audio_auto_buffer">Automatic software audio buffer size</string>
     <string name="setting_audio_auto_buffer_desc">Adaptively tune the software audio buffer according to network conditions and device performance; slider adjusts how much jitter the buffer can absorb</string>
     <string name="audio_adaptive_value">%1$d%% (%2$s)</string>
