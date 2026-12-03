@@ -72,6 +72,8 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val scheduledOutputBufferRelease by viewModel.pref(Prefs.SCHEDULED_OUTPUT_BUFFER_RELEASE).collectAsState()
     val benchmarkLog by viewModel.pref(Prefs.BENCHMARK_LOG).collectAsState()
     val audioAutoBuffer by viewModel.pref(Prefs.AUDIO_AUTO_BUFFER).collectAsState()
+    val audioSync by viewModel.pref(Prefs.AUDIO_SYNC).collectAsState()
+    val audioSyncOffsetMs by viewModel.pref(Prefs.AUDIO_SYNC_OFFSET_MS).collectAsState()
     val audioCushionMs by viewModel.pref(Prefs.AUDIO_CUSHION_MS).collectAsState()
     val audioAdaptiveStep by viewModel.pref(Prefs.AUDIO_ADAPTIVE_STEP).collectAsState()
     val oboeBufferFrames by viewModel.pref(Prefs.OBOE_BUFFER_FRAMES).collectAsState()
@@ -373,6 +375,33 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         )
                     },
                     trailingContent = { Text(stringResource(R.string.audio_delay_value, sliderVal.roundToInt())) }
+                )
+            }
+
+            SettingSwitch(
+                title = stringResource(R.string.setting_audio_sync),
+                description = stringResource(R.string.setting_audio_sync_desc),
+                checked = audioSync,
+                onCheckedChange = { viewModel.set(Prefs.AUDIO_SYNC, it) }
+            )
+
+            if (audioSync) {
+                var offsetVal by remember(audioSyncOffsetMs) { mutableFloatStateOf(audioSyncOffsetMs.toFloat()) }
+                ListItem(
+                    headlineContent = {
+                        Slider(
+                            value = offsetVal,
+                            onValueChange = { offsetVal = it },
+                            onValueChangeFinished = { viewModel.set(Prefs.AUDIO_SYNC_OFFSET_MS, offsetVal.roundToInt()) },
+                            valueRange = 0f..1000f,
+                            steps = 19,
+                            modifier = Modifier.dpadFocus().dpadAdjust(
+                                onLeft = { viewModel.set(Prefs.AUDIO_SYNC_OFFSET_MS, (audioSyncOffsetMs - 50).coerceIn(0, 1000)) },
+                                onRight = { viewModel.set(Prefs.AUDIO_SYNC_OFFSET_MS, (audioSyncOffsetMs + 50).coerceIn(0, 1000)) }
+                            )
+                        )
+                    },
+                    trailingContent = { Text(stringResource(R.string.audio_delay_value, offsetVal.roundToInt())) }
                 )
             }
 

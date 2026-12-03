@@ -16,6 +16,8 @@ fun readAudioConfig(p: SharedPreferences) = AudioConfig(
     realtimePriority = p[Prefs.KEY_PRIORITY],
     lowLatency = p[Prefs.LOW_LATENCY],
     benchmarkLog = p[Prefs.BENCHMARK_LOG],
+    syncToSender = p[Prefs.AUDIO_SYNC],
+    syncOffsetMs = p[Prefs.AUDIO_SYNC_OFFSET_MS],
 )
 
 fun SharedPreferences.audioConfigFlow(): Flow<AudioConfig> = observe(::readAudioConfig)

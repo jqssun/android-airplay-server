@@ -102,6 +102,15 @@ public:
 
     void setClientGain(float g) { mCallbacks->setClientGain(g); }
 
+    // measure output latency and hand it to the timeline for sender-timestamp sync.
+    // not from the data callback; never blocks
+    void refreshLatency() {
+        std::unique_lock<std::mutex> lk(mLock, std::try_to_lock);
+        if (!lk.owns_lock() || !mStream) return;
+        auto r = mStream->calculateLatencyMillis();
+        if (r && r.value() > 0) mTimeline->noteOutputLatencyNs((int64_t)(r.value() * 1e6));
+    }
+
     // packed: nests into AudioDebugData with fixed layout
     struct __attribute__((packed)) Debug {
         int32_t xrun;  // cumulative
