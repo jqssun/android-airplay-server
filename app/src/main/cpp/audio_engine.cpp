@@ -40,6 +40,7 @@ struct AudioConfig {
     const bool lowLatency;       // low-latency decoder + oboe low-latency output
     const bool benchmarkLog;     // periodically log decoder stats
     const bool syncToSender;     // play audio-only streams at sender timestamps
+    const int syncOffsetMs;      // extra delay after sender timestamps in sync mode
 };
 
 struct CodecFormat {
@@ -157,7 +158,8 @@ struct AudioEngine {
         }
         // sync audio-only streams; mirroring (AAC-ELD) stays on arrival
         // because video is rendered on arrival too
-        mTimeline->setSync(mApplied->syncToSender && ct != CT_AAC_ELD);
+        mTimeline->setSync(mApplied->syncToSender && ct != CT_AAC_ELD,
+                           (int64_t)mApplied->syncOffsetMs * 1'000'000LL);
         const int64_t nowNs = monoNs();
         if (nowNs >= mLatencyRefreshAtNs) {
             if (mOutput) mOutput->refreshLatency();
@@ -247,10 +249,11 @@ void audio_engine_set_default_stream_values(int sampleRate, int framesPerBurst) 
 bool audio_engine_configure(AudioEngine *engine, int cushionMs, int percentilePct,
                             int oboeBufferFrames, bool forceSwAlac, bool forceSwAac,
                             bool realtimePriority, bool lowLatency, bool benchmarkLog,
-                            bool syncToSender) {
+                            bool syncToSender, int syncOffsetMs) {
     if (!engine) return false;
     return engine->configure({cushionMs, percentilePct, oboeBufferFrames, forceSwAlac, forceSwAac,
-                              realtimePriority, lowLatency, benchmarkLog, syncToSender});
+                              realtimePriority, lowLatency, benchmarkLog, syncToSender,
+                              syncOffsetMs});
 }
 
 void audio_engine_set_client_gain(AudioEngine *engine, float gain) {

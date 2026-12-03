@@ -86,6 +86,8 @@ object Prefs {
     val SCHEDULED_OUTPUT_BUFFER_RELEASE = bool("scheduled_output_buffer_release", false, restart = true)
     // audio-only streams: play at sender timestamps instead of on arrival
     val AUDIO_SYNC = bool("audio_sync", true)
+    // extra delay after sender timestamps, used only when AUDIO_SYNC is on
+    val AUDIO_SYNC_OFFSET_MS = int("audio_sync_offset_ms", 250, 0..1000)
     val AUDIO_AUTO_BUFFER = bool("audio_auto_buffer", true)
     // fixed cushion ms, used only when AUDIO_AUTO_BUFFER is off
     val AUDIO_CUSHION_MS = int("audio_cushion_ms", 40, 1..1000)

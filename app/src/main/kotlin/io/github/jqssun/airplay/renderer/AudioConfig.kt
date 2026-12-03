@@ -14,4 +14,5 @@ data class AudioConfig(
     val lowLatency: Boolean = true,
     val benchmarkLog: Boolean = false,
     val syncToSender: Boolean = true, // play audio-only streams at sender timestamps
+    val syncOffsetMs: Int = 250,      // extra delay after sender timestamps in sync mode
 )

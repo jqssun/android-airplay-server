@@ -230,7 +230,10 @@ public:
      * audio (silence) and dropping late audio. off = play on arrival behind the jitter
      * cushion. any thread
      */
-    void setSync(bool on) { mSync.store(on, std::memory_order_relaxed); }
+    void setSync(bool on, int64_t offsetNs) {
+        mSyncOffsetNs.store(offsetNs, std::memory_order_relaxed);
+        mSync.store(on, std::memory_order_relaxed);
+    }
 
     // producer: push samples
     void write(const int16_t *pcm, size_t samples, int64_t ptsNs) {
@@ -259,7 +262,8 @@ public:
         bool synced = false;
         if (mSync.load(std::memory_order_relaxed)) {
             // lead > 0: packet early, < 0: late, relative to when the write head plays
-            const int64_t leadNs = ptsNs - playoutHeadNs();
+            // offset delays playback past the sender's presentation time
+            const int64_t leadNs = ptsNs + mSyncOffsetNs.load(std::memory_order_relaxed) - playoutHeadNs();
             const int64_t tolNs = std::max(SYNC_TOLERANCE_NS, mOutputBufferNs.load(std::memory_order_relaxed));
             if (leadNs < -tolNs && mSyncDroppedNs < SYNC_MAX_DROP_NS) {
                 // late: drop so we catch up. bounded so a sender whose timestamps are
@@ -430,9 +434,9 @@ private:
     static constexpr int64_t TRIM_THROTTLE_NS = (int64_t)TRIM_THROTTLE_MS * 1'000'000LL;
     static constexpr int TRIM_SUSTAIN_MS = 2000;         // backlog must exceed cap this long before trim
     static constexpr int64_t TRIM_SUSTAIN_NS = (int64_t)TRIM_SUSTAIN_MS * 1'000'000LL;
-    static constexpr int SYNC_HEADROOM_MS = 4000;                // ring room for audio held until its time
+    static constexpr int SYNC_HEADROOM_MS = 5000;                // ring room for audio held until its time
     static constexpr int64_t SYNC_TOLERANCE_NS = 40'000'000LL;   // ignore smaller sync errors (callback granularity)
-    static constexpr int64_t SYNC_MAX_LEAD_NS = 3'000'000'000LL; // further ahead = bogus timestamp, don't wait
+    static constexpr int64_t SYNC_MAX_LEAD_NS = 4'000'000'000LL; // further ahead = bogus timestamp, don't wait
     static constexpr int64_t SYNC_MAX_DROP_NS = 500'000'000LL;   // stop dropping late audio after this much
 
     const int mSampleRate;
@@ -446,6 +450,7 @@ private:
     int64_t mAboveCapSinceNs = 0;        // consumer-only: when backlog first exceeded cap (0 = under)
     std::atomic<bool> mUnderran{false};  // consumer->producer: underrun happened
     std::atomic<bool> mSync{false};      // sender-timestamp sync on (see setSync)
+    std::atomic<int64_t> mSyncOffsetNs{0};  // extra delay added to presentation times in sync mode
     std::atomic<int64_t> mOutputBufferNs{0};   // oboe buffer duration
     std::atomic<int64_t> mOutputLatencyNs{0};  // measured oboe output latency, 0 = unknown
     int64_t mSyncDroppedNs = 0;          // producer-only: consecutive late audio dropped
