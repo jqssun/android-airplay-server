@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android < 7.1.1 ships without the Let's Encrypt roots, so AirPlay video URLs served with
+     Let's Encrypt certificates (e.g. Plex *.plex.direct) fail with "Trust anchor not found". -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/isrg_root_x2" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
