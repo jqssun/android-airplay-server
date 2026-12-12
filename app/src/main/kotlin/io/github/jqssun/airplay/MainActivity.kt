@@ -189,8 +189,8 @@ class MainActivity : ComponentActivity() {
             viewModel.connectionCount.value > 0
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // While mirroring, send remote-control keys back to the iPhone (DACP) before the UI sees them.
-        if (service?.handleMirrorRemoteKey(event) == true) return true
+        // While the fullscreen mirror view is shown, send remote-control keys back to the iPhone (DACP) before the UI sees them.
+        if (viewModel.mirrorFullscreen && service?.handleMirrorRemoteKey(event) == true) return true
         return super.dispatchKeyEvent(event)
     }
 

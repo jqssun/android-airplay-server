@@ -136,6 +136,11 @@ fun MainScreen(
         if (videoPlaybackActive) fullscreen = false
     }
 
+    DisposableEffect(fullscreen) {
+        viewModel.mirrorFullscreen = fullscreen
+        onDispose { viewModel.mirrorFullscreen = false }
+    }
+
     val activity = LocalContext.current as? Activity
     val videoScreen = videoPlaybackActive || videoSessionPending
     LaunchedEffect(fullscreen, videoScreen) {

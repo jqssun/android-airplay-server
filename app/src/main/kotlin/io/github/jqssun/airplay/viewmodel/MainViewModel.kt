@@ -98,6 +98,9 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     val serverState: StateFlow<ServerState> = _serverState.asStateFlow()
 
     private val _connectionCount = MutableStateFlow(0)
+    /** True while the fullscreen mirror view is shown; remote keys are only forwarded then. */
+    @Volatile var mirrorFullscreen = false
+
     val connectionCount: StateFlow<Int> = _connectionCount.asStateFlow()
 
     private val _pinCode = MutableStateFlow<String?>(null)
