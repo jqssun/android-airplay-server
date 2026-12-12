@@ -136,6 +136,11 @@ fun MainScreen(
         if (videoPlaybackActive) fullscreen = false
     }
 
+    DisposableEffect(fullscreen) {
+        viewModel.mirrorFullscreen = fullscreen
+        onDispose { viewModel.mirrorFullscreen = false }
+    }
+
     val activity = LocalContext.current as? Activity
     val videoScreen = videoPlaybackActive || videoSessionPending
     LaunchedEffect(fullscreen, videoScreen) {
@@ -789,6 +794,14 @@ private fun FullscreenVideo(
         controlsVisible = false
     }
 
+    // OK must activate a focused control instead of being sent to the sender as play/pause
+    var pipFocused by remember { mutableStateOf(false) }
+    var exitFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(pipFocused, exitFocused, controlsVisible) {
+        viewModel.mirrorControlFocused = controlsVisible && (pipFocused || exitFocused)
+    }
+    DisposableEffect(Unit) { onDispose { viewModel.mirrorControlFocused = false } }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -802,13 +815,13 @@ private fun FullscreenVideo(
             modifier = Modifier.align(Alignment.TopEnd)
         ) {
             Row(modifier = Modifier.padding(8.dp)) {
-                IconButton(onClick = onPip, modifier = Modifier.dpadFocus()) {
+                IconButton(onClick = onPip, modifier = Modifier.dpadFocus().onFocusChanged { pipFocused = it.isFocused }) {
                     Icon(
                         painterResource(R.drawable.ic_pip), contentDescription = stringResource(R.string.cd_pip),
                         tint = Color.White.copy(alpha = 0.7f)
                     )
                 }
-                IconButton(onClick = onExitFullscreen, modifier = Modifier.dpadFocus()) {
+                IconButton(onClick = onExitFullscreen, modifier = Modifier.dpadFocus().onFocusChanged { exitFocused = it.isFocused }) {
                     Icon(
                         Icons.Default.FullscreenExit, contentDescription = stringResource(R.string.cd_exit_fullscreen),
                         tint = Color.White.copy(alpha = 0.7f)

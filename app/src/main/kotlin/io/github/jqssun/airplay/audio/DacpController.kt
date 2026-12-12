@@ -33,6 +33,7 @@ class DacpController(ctx: Context) {
         _resolve()
     }
 
+    fun playPause() = _send("/ctrl-int/1/playpause")
     fun play() = _send("/ctrl-int/1/play")
     fun pause() = _send("/ctrl-int/1/pause")
     fun nextItem() = _send("/ctrl-int/1/nextitem")

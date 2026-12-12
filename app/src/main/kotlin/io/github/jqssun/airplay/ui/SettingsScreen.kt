@@ -63,6 +63,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val forceSwAlac by viewModel.pref(Prefs.FORCE_SW_ALAC).collectAsState()
     val forceSwAac by viewModel.pref(Prefs.FORCE_SW_AAC).collectAsState()
     val syncClientVolume by viewModel.pref(Prefs.SYNC_CLIENT_VOLUME).collectAsState()
+    val remoteKeysToSender by viewModel.pref(Prefs.REMOTE_KEYS_TO_SENDER).collectAsState()
     val debugEnabled by viewModel.pref(Prefs.DEBUG_ENABLED).collectAsState()
     val developerOptions by viewModel.pref(Prefs.DEVELOPER_OPTIONS).collectAsState()
     val keyAllowFrameDrop by viewModel.pref(Prefs.KEY_ALLOW_FRAME_DROP).collectAsState()
@@ -238,6 +239,13 @@ fun SettingsScreen(viewModel: MainViewModel) {
             description = stringResource(R.string.setting_sync_client_volume_desc),
             checked = syncClientVolume,
             onCheckedChange = { viewModel.set(Prefs.SYNC_CLIENT_VOLUME, it) }
+        )
+
+        SettingSwitch(
+            title = stringResource(R.string.setting_remote_keys_to_sender),
+            description = stringResource(R.string.setting_remote_keys_to_sender_desc),
+            checked = remoteKeysToSender,
+            onCheckedChange = { viewModel.set(Prefs.REMOTE_KEYS_TO_SENDER, it) }
         )
 
         SectionHeader(stringResource(R.string.section_developer))
