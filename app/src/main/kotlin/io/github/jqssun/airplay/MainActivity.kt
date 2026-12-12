@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -186,6 +187,12 @@ class MainActivity : ComponentActivity() {
     private fun _shouldAutoPip(): Boolean =
         viewModel.serverState.value == AirPlayService.ServerState.RUNNING &&
             viewModel.connectionCount.value > 0
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // While the fullscreen mirror view is shown, send remote-control keys back to the iPhone (DACP) before the UI sees them.
+        if (viewModel.mirrorFullscreen && service?.handleMirrorRemoteKey(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()

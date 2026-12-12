@@ -149,6 +149,8 @@
     <string name="setting_sw_aac_desc">Always use software AAC decoder instead of system decoder, may affect latency</string>
     <string name="setting_sync_client_volume">Sync sender volume</string>
     <string name="setting_sync_client_volume_desc">Use sender volume for receiver volume automatically</string>
+    <string name="setting_remote_keys_to_sender">Control the sender with the remote</string>
+    <string name="setting_remote_keys_to_sender_desc">While mirroring, OK/play/pause, next/previous and mute on the TV remote are sent to the iPhone or iPad</string>
 
     <!-- Settings: Developer -->
     <string name="setting_developer_options">Developer options</string>
