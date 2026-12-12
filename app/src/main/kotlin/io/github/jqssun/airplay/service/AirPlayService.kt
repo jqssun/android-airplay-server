@@ -24,6 +24,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
+import android.view.KeyEvent
 import android.view.Surface
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -882,6 +883,35 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onDacpId(dacpId: String, activeRemote: String) {
         dacpController?.update(dacpId, activeRemote)
         log("DACP: $dacpId")
+    }
+
+    /**
+     * Forwards TV-remote keys to the sender over DACP while the screen is being mirrored,
+     * so play/pause/volume on the projector remote control the app playing on the iPhone.
+     * Returns true when the key was consumed.
+     */
+    fun handleMirrorRemoteKey(event: KeyEvent): Boolean {
+        if (!prefs[Prefs.REMOTE_KEYS_TO_SENDER]) return false
+        if (_audioOnly.value || _videoPlaybackActive.value) return false
+        val dacp = dacpController ?: return false
+        if (dacp.dacpId.isEmpty()) return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val up = event.action == KeyEvent.ACTION_UP
+        val first = down && event.repeatCount == 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_HEADSETHOOK -> { if (first) { dacp.playPause(); log("Remote: play/pause") } }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (first) dacp.play() }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first) dacp.pause() }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (first) dacp.nextItem() }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (first) dacp.prevItem() }
+            KeyEvent.KEYCODE_VOLUME_MUTE -> { if (first) dacp.muteToggle() }
+            else -> return false
+        }
+        return true
     }
 
     override fun onMirrorRunning(running: Boolean) {
