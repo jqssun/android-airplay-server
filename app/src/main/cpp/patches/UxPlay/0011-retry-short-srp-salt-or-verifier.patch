@@ -1,0 +1,32 @@
+diff --git a/lib/pairing.c b/lib/pairing.c
+index c83200e..c1a2c50 100644
+--- a/lib/pairing.c
++++ b/lib/pairing.c
+@@ -525,11 +525,22 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
+     int len_B = 0;
+     int len_s = 0;
+     int len_v = 0;
+-    srp_create_salted_verification_key(SRP_SHA, SRP_NG, device_id,
+-                                       (const unsigned char *) pin, strlen (pin),
+-                                       (const unsigned char **) &srp_s, &len_s,
+-                                       (const unsigned char **) &srp_v, &len_v,
+-                                       NULL, NULL);
++    /* about one random salt in 128 leads to a salt or verifier with a leading zero byte, which comes
++     * back shorter than expected: pick another one instead of refusing the client */
++    for (int i = 0; i < 100; i++) {
++        free(srp_s);
++        free(srp_v);
++        srp_s = srp_v = NULL;
++        len_s = len_v = 0;
++        srp_create_salted_verification_key(SRP_SHA, SRP_NG, device_id,
++                                           (const unsigned char *) pin, strlen (pin),
++                                           (const unsigned char **) &srp_s, &len_s,
++                                           (const unsigned char **) &srp_v, &len_v,
++                                           NULL, NULL);
++        if (len_s == SRP_SALT_SIZE && len_v == SRP_VERIFIER_SIZE) {
++            break;
++        }
++    }
+     if (len_s != SRP_SALT_SIZE || len_v != SRP_VERIFIER_SIZE) {
+         return -3;
+     }
