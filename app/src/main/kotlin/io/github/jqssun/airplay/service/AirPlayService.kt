@@ -836,6 +836,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onDisplayPin(pin: String) {
+        if (pin.isEmpty()) return clearPin() // a sender has just paired
         if (_lastPin == pin) return
         _lastPin = pin
         pinCallback?.invoke(pin)
