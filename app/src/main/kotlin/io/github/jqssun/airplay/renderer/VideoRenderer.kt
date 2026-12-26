@@ -15,6 +15,7 @@ class VideoRenderer(ctx: Context) {
     val selector = DecoderSelector(ctx)
     private var avcDecoder: MediaCodecInfo? = null
     private var hevcDecoder: MediaCodecInfo? = null
+    private var requestedFps = 0
     private var maxFps = 0
     private var codec: MediaCodec? = null
     private var displaySurface: Surface? = null
@@ -70,6 +71,7 @@ class VideoRenderer(ctx: Context) {
     fun selectDecoders(w: Int, h: Int, fps: Int, h265: Boolean?): Boolean = synchronized(lock) {
         avcDecoder = selector.avc()
         hevcDecoder = if (h265 != false) selector.hevc(avcDecoder, w, h, fps, force = h265 == true) else null
+        requestedFps = fps
         maxFps = fps
         Log.i(TAG, "decoders: avc=${avcDecoder?.name} hevc=${hevcDecoder?.name}")
         hevcDecoder != null
@@ -83,6 +85,16 @@ class VideoRenderer(ctx: Context) {
                     .getOrDefault(1920 to 1080)
             }
             .reduceOrNull { (w1, h1), (w2, h2) -> minOf(w1, w2) to minOf(h1, h2) } ?: (1920 to 1080)
+
+    // strict decoders refuse to start above their rate limit, which leaves the screen black
+    fun limitFps(w: Int, h: Int): Int = synchronized(lock) {
+        val supported = requestedFps <= SAFE_FPS ||
+            listOfNotNull(avcDecoder?.let { it to DecoderSelector.AVC }, hevcDecoder?.let { it to DecoderSelector.HEVC })
+                .all { (info, mime) -> selector.canMeet(info, mime, w, h, requestedFps) }
+        maxFps = if (supported) requestedFps else SAFE_FPS
+        if (!supported) Log.w(TAG, "decoder cannot do ${w}x$h at $requestedFps fps, using $maxFps")
+        maxFps
+    }
 
     // codec per mirror session; pipeline persists across sessions
     fun startSession() = synchronized(lock) { _resetStats() }
@@ -321,6 +333,7 @@ class VideoRenderer(ctx: Context) {
     companion object {
         private const val TAG = "VideoRenderer"
         private const val BENCH_TAG = "BENCHMARK"
+        private const val SAFE_FPS = 60
         private const val FEED_WAIT_US = 20_000L
         private const val FEED_RETRIES = 10
         private const val FIRST_FEED_RETRIES = 50

@@ -159,6 +159,9 @@ class DecoderSelector(private val ctx: Context) {
         else -> _inList(hevcWhitelist, info.name)
     }
 
+    fun canMeet(info: MediaCodecInfo, mime: String, w: Int, h: Int, fps: Int) =
+        runCatching { _canMeet(info.videoCaps(mime), w, h, fps) }.getOrDefault(false)
+
     private fun _canMeet(caps: VideoCapabilities, w: Int, h: Int, fps: Int): Boolean {
         if (Build.VERSION.SDK_INT >= 29) {
             val target = VideoCapabilities.PerformancePoint(w, h, fps)
