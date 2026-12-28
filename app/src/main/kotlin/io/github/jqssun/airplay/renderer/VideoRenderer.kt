@@ -32,6 +32,9 @@ class VideoRenderer(ctx: Context) {
     @Volatile var framePacingJitterUs = 0L; private set
 
     var enforceSdr = true
+    var swapChroma: Boolean
+        get() = pipeline.swapChroma
+        set(v) { pipeline.setSwapChroma(v) }
     var keyAllowFrameDrop = true
     var scheduledOutputBufferRelease = true
     var benchmarkLog = false
@@ -87,7 +90,10 @@ class VideoRenderer(ctx: Context) {
     // codec per mirror session; pipeline persists across sessions
     fun startSession() = synchronized(lock) { _resetStats() }
 
-    fun stopSession() = synchronized(lock) { stopCodec() }
+    fun stopSession() = synchronized(lock) {
+        stopCodec()
+        pipeline.forgetFrame()
+    }
 
     private fun _resetStats() {
         fps = 0; bitrateBps = 0; frameCount = 0; codecName = ""
@@ -187,6 +193,7 @@ class VideoRenderer(ctx: Context) {
 
     private fun startCodec(h265: Boolean) {
         pipeline.start()
+        pipeline.setColorStandard(MediaFormat.COLOR_STANDARD_BT709)
         pipeline.setVideoSize(videoWidth, videoHeight)
         val s = pipeline.inputSurface ?: return
         currentH265 = h265
@@ -270,6 +277,18 @@ class VideoRenderer(ctx: Context) {
         val info = MediaCodec.BufferInfo()
         while (true) {
             val idx = c.dequeueOutputBuffer(info, 0)
+            if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                val std = runCatching {
+                    val outFmt = c.outputFormat
+                    if (outFmt.containsKey(MediaFormat.KEY_COLOR_STANDARD))
+                        outFmt.getInteger(MediaFormat.KEY_COLOR_STANDARD)
+                    else MediaFormat.COLOR_STANDARD_BT709
+                }.getOrDefault(MediaFormat.COLOR_STANDARD_BT709)
+                pipeline.setColorStandard(std)
+                continue
+            }
+            @Suppress("DEPRECATION")
+            if (idx == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) continue
             if (idx < 0) break
             _recordOutputFrameTime()
             if (scheduledOutputBufferRelease) {

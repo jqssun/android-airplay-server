@@ -40,6 +40,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val serverName by viewModel.pref(Prefs.SERVER_NAME).collectAsState()
     val h265 by viewModel.pref(Prefs.H265).collectAsState()
     val enforceSdr by viewModel.pref(Prefs.ENFORCE_SDR).collectAsState()
+    val swapChroma by viewModel.pref(Prefs.SWAP_CHROMA).collectAsState()
     val alacEnabled by viewModel.pref(Prefs.ALAC_ENABLED).collectAsState()
     val aacEnabled by viewModel.pref(Prefs.AAC_ENABLED).collectAsState()
     val resolution by viewModel.pref(Prefs.RESOLUTION).collectAsState()
@@ -217,6 +218,13 @@ fun SettingsScreen(viewModel: MainViewModel) {
             value = h265,
             options = tri,
             onValueChange = { viewModel.set(Prefs.H265, it) }
+        )
+
+        SettingSwitch(
+            title = stringResource(R.string.setting_swap_chroma),
+            description = stringResource(R.string.setting_swap_chroma_desc),
+            checked = swapChroma,
+            onCheckedChange = { viewModel.set(Prefs.SWAP_CHROMA, it) }
         )
 
         SettingSwitch(

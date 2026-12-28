@@ -1,6 +1,7 @@
 package io.github.jqssun.airplay.renderer
 
 import android.content.Context
+import android.media.MediaFormat
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -11,6 +12,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 
@@ -31,9 +33,11 @@ data class PlaybackSnapshot(
 class AirPlayVideoPlayer(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pipeline = VideoPipeline()
     private var player: ExoPlayer? = null
     private var pendingSurface: Surface? = null
     private var clientGain = 1f
+    private var swapChroma = false
 
     var onPlaybackInfo: ((PlaybackSnapshot) -> Unit)? = null
     var onVideoSize: ((width: Int, height: Int, aspect: Float) -> Unit)? = null
@@ -64,17 +68,76 @@ class AirPlayVideoPlayer(private val context: Context) {
         }
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.height == 0) return
+            if (swapChroma) pipeline.setVideoSize(videoSize.width, videoSize.height)
             val width = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
             onVideoSize?.invoke(width, videoSize.height, width.toFloat() / videoSize.height)
+        }
+        override fun onTracksChanged(tracks: Tracks) {
+            _updateColorStandard(tracks)
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun _updateColorStandard(tracks: Tracks) {
+        val colorSpace = tracks.groups
+            .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+            ?.let { group ->
+                (0 until group.length)
+                    .firstOrNull { group.isTrackSelected(it) }
+                    ?.let { group.getTrackFormat(it).colorInfo?.colorSpace }
+            }
+        val std = when (colorSpace) {
+            C.COLOR_SPACE_BT601 -> MediaFormat.COLOR_STANDARD_BT601_NTSC
+            C.COLOR_SPACE_BT2020 -> MediaFormat.COLOR_STANDARD_BT2020
+            else -> MediaFormat.COLOR_STANDARD_BT709
+        }
+        pipeline.setColorStandard(std)
+    }
+
+    fun setSwapChroma(enabled: Boolean) = mainHandler.post {
+        if (swapChroma == enabled) return@post
+        swapChroma = enabled
+        pipeline.setSwapChroma(enabled)
+        val p = player ?: return@post
+        if (enabled) {
+            p.setVideoSurface(null)
+            _updateColorStandard(p.currentTracks)
+            p.videoSize.takeIf { it.width > 0 && it.height > 0 }?.let {
+                pipeline.setVideoSize(it.width, it.height)
+            }
+            pipeline.start()
+            val input = pipeline.inputSurface
+            if (input != null) {
+                pipeline.setDisplaySurface(pendingSurface)
+                p.setVideoSurface(input)
+            } else {
+                p.setVideoSurface(pendingSurface)
+            }
+        } else {
+            p.setVideoSurface(null)
+            pipeline.detachDisplay()
+            pipeline.forgetFrame()
+            p.setVideoSurface(pendingSurface)
         }
     }
 
     fun play(location: String, startPositionSeconds: Float) = mainHandler.post {
         // recycling must not report the stopped sentinel: senders poll right after /play
         _stopInternal(reportStopped = false)
+        pipeline.setColorStandard(MediaFormat.COLOR_STANDARD_BT709)
+        pipeline.setSwapChroma(swapChroma)
+        val outputSurface = if (swapChroma) {
+            pipeline.start()
+            pipeline.inputSurface?.also {
+                pipeline.setDisplaySurface(pendingSurface)
+            } ?: pendingSurface
+        } else {
+            pipeline.detachDisplay()
+            pendingSurface
+        }
         val p = ExoPlayer.Builder(context).build().also {
             it.addListener(_listener)
-            pendingSurface?.let { s -> it.setVideoSurface(s) }
+            outputSurface?.let { s -> it.setVideoSurface(s) }
             it.volume = clientGain
         }
         player = p
@@ -137,14 +200,22 @@ class AirPlayVideoPlayer(private val context: Context) {
 
     fun setSurface(surface: Surface) = mainHandler.post {
         pendingSurface = surface
-        player?.setVideoSurface(surface)
+        if (swapChroma && pipeline.inputSurface != null) {
+            pipeline.setDisplaySurface(surface)
+        } else {
+            player?.setVideoSurface(surface)
+        }
     }
 
     // no-op if a newer surface already replaced this one
     fun clearSurface(surface: Surface) = mainHandler.post {
         if (pendingSurface !== surface) return@post
         pendingSurface = null
-        player?.setVideoSurface(null)
+        if (swapChroma && pipeline.inputSurface != null) {
+            pipeline.setDisplaySurface(null)
+        } else {
+            player?.setVideoSurface(null)
+        }
     }
 
     fun stop() = mainHandler.post { _stopInternal(reportStopped = true) }
@@ -156,8 +227,10 @@ class AirPlayVideoPlayer(private val context: Context) {
             it.release()
         }
         player = null
-        // duration=-1 is the "video finished" sentinel for the playback-info handler
+        pipeline.forgetFrame()
         if (reportStopped) {
+            pipeline.release()
+            // duration=-1 is the "video finished" sentinel for the playback-info handler
             onPlaybackInfo?.invoke(PlaybackSnapshot(0f, -1f, 0f, false, false))
         }
     }
