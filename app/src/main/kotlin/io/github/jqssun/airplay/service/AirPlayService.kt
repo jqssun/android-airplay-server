@@ -340,6 +340,12 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             }
         }
         lifecycleScope.launch {
+            prefs.observe { this[Prefs.SWAP_CHROMA] }.collect {
+                videoRenderer.swapChroma = it
+                airPlayVideoPlayer.setSwapChroma(it)
+            }
+        }
+        lifecycleScope.launch {
             prefs.changes()
                 .filter { Prefs.all[it]?.restart == true }
                 .debounce(SERVER_RESTART_DEBOUNCE_MS)
@@ -405,6 +411,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         val aac = prefs[Prefs.AAC_ENABLED]
 
         videoRenderer.enforceSdr = prefs[Prefs.ENFORCE_SDR]
+        videoRenderer.swapChroma = prefs[Prefs.SWAP_CHROMA]
+        airPlayVideoPlayer.setSwapChroma(prefs[Prefs.SWAP_CHROMA])
         videoRenderer.keyAllowFrameDrop = prefs[Prefs.KEY_ALLOW_FRAME_DROP]
         videoRenderer.selector.maxOperatingRate = Prefs.forced(prefs[Prefs.OPERATING_RATE])
         videoRenderer.benchmarkLog = prefs[Prefs.BENCHMARK_LOG]

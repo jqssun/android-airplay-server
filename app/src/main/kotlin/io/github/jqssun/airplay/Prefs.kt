@@ -79,6 +79,8 @@ object Prefs {
     val RUN_IN_BACKGROUND = bool("run_in_background", true)
     val H265 = tri("h265", restart = true)
     val ENFORCE_SDR = bool("enforce_sdr", true, restart = true)
+    // swap Cb/Cr in GL shader for YCbCr 4:2:0 8-bit SDR when decoder/GPU reads NV12 as NV21
+    val SWAP_CHROMA = bool("swap_chroma", false)
     val KEY_ALLOW_FRAME_DROP = bool(MediaFormat.KEY_ALLOW_FRAME_DROP, true, restart = true)
     val KEY_PRIORITY = bool(MediaFormat.KEY_PRIORITY, true, restart = true)
     val LOW_LATENCY = bool("low_latency", false)
