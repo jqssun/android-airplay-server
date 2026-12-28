@@ -61,6 +61,9 @@ import java.security.SecureRandom
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -79,6 +82,7 @@ data class VideoPlaybackInfo(
 class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     private var nativeHandle = 0L
+    private var _audioWatchdogJob: Job? = null
     private var nsdManager: NsdServiceManager? = null
     private var usbAdvertiser: UsbMdnsAdvertiser? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -532,6 +536,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     private fun _shutdown() {
+        _stopAudioWatchdog()
         audioRenderer.detachEngine()
         if (nativeHandle != 0L) {
             NativeBridge.nativeStop(nativeHandle)
@@ -624,6 +629,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onDestroy() {
+        _stopAudioWatchdog()
         stopServer()
         dacpPlayer.release()
         mediaReceiver?.let {
@@ -879,6 +885,14 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _setPlaying(false)
     }
 
+    override fun onAudioFlush() {
+        _setPlaying(false)
+    }
+
+    override fun onAudioResume() {
+        if (!_playing.value) _setPlaying(true)
+    }
+
     override fun onDacpId(dacpId: String, activeRemote: String) {
         dacpController?.update(dacpId, activeRemote)
         log("DACP: $dacpId")
@@ -898,8 +912,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _refreshDacpPlayer()
         if (audioOnly && !prev) {
             mediaSession?.isActive = true
+            _startAudioWatchdog()
             log("Audio mode")
         } else if (!audioOnly && prev) {
+            _stopAudioWatchdog()
             mediaSession?.isActive = false
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
@@ -928,18 +944,57 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         dacpController?.let { if (nowPlaying) it.play() else it.pause() }
     }
 
-    private fun _setPlaying(playing: Boolean) {
+    private fun _startAudioWatchdog() {
+        _audioWatchdogJob?.cancel()
+        _audioWatchdogJob = lifecycleScope.launch {
+            var lastCount = -1L
+            var idleTicks = 0
+            while (isActive && _audioOnly.value) {
+                delay(200L)
+                if (_videoPlaybackActive.value) {
+                    idleTicks = 0
+                    continue
+                }
+                val handle = nativeHandle
+                if (handle == 0L) continue
+                val count = NativeBridge.nativeGetAudioPacketCount(handle)
+                if (lastCount == -1L) {
+                    lastCount = count
+                    continue
+                }
+                if (count != lastCount) {
+                    lastCount = count
+                    idleTicks = 0
+                    if (!_playing.value) _setPlaying(true)
+                } else if (_playing.value) {
+                    idleTicks++
+                    if (idleTicks >= 3) {
+                        idleTicks = 0
+                        _setPlaying(false, rewindMs = 600L)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun _stopAudioWatchdog() {
+        _audioWatchdogJob?.cancel()
+        _audioWatchdogJob = null
+    }
+
+    private fun _setPlaying(playing: Boolean, rewindMs: Long = 0L) {
+        if (!playing) {
+            // freeze position while _playing is still true so currentPositionMs() extrapolates properly
+            _positionMs.value = (currentPositionMs() - rewindMs).coerceAtLeast(0L)
+            _progressBaseTime = 0
+        }
         _playing.value = playing
-        _refreshDacpPlayer()
         if (playing) {
             // resume extrapolation from current position
             _progressBaseMs = _positionMs.value
             _progressBaseTime = SystemClock.elapsedRealtime()
-        } else {
-            // freeze position
-            _positionMs.value = currentPositionMs()
-            _progressBaseTime = 0
         }
+        _refreshDacpPlayer()
         _updatePlaybackState()
     }
 

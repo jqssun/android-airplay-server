@@ -3,6 +3,7 @@
 
 #include <jni.h>
 #include <pthread.h>
+#include <stdint.h>
 #include "raop.h"
 #include "audio_engine.h"
 
@@ -20,6 +21,10 @@ typedef struct {
     jmethodID on_client_volume;
     jmethodID on_client_volume_query;
     jmethodID on_audio_teardown;
+    jmethodID on_audio_flush;
+    jmethodID on_audio_resume;
+    volatile int audio_flushed;
+    volatile uint64_t audio_packet_count;
     jmethodID on_conn_init;
     jmethodID on_conn_destroy;
     jmethodID on_conn_reset;

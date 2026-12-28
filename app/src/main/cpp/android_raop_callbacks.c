@@ -55,6 +55,10 @@ void android_callbacks_init(android_callback_ctx_t *ctx, JNIEnv *env, jobject ca
     ctx->on_client_volume = (*env)->GetMethodID(env, cls, "onClientVolume", "(F)V");
     ctx->on_client_volume_query = (*env)->GetMethodID(env, cls, "onClientVolumeQuery", "()F");
     ctx->on_audio_teardown = (*env)->GetMethodID(env, cls, "onAudioTeardown", "()V");
+    ctx->on_audio_flush = (*env)->GetMethodID(env, cls, "onAudioFlush", "()V");
+    ctx->on_audio_resume = (*env)->GetMethodID(env, cls, "onAudioResume", "()V");
+    ctx->audio_flushed = 0;
+    ctx->audio_packet_count = 0;
     ctx->on_conn_init = (*env)->GetMethodID(env, cls, "onConnectionInit", "()V");
     ctx->on_conn_destroy = (*env)->GetMethodID(env, cls, "onConnectionDestroy", "()V");
     ctx->on_conn_reset = (*env)->GetMethodID(env, cls, "onConnectionReset", "(I)V");
@@ -105,6 +109,13 @@ void android_callbacks_update_playback_info(android_callback_ctx_t *ctx, double 
 static void _audio_process(void *cls, raop_ntp_t *ntp, audio_decode_struct *data) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
     if (!ctx->audio_engine || !data->data || data->data_len <= 0) return;
+    __atomic_fetch_add(&ctx->audio_packet_count, 1, __ATOMIC_RELAXED);
+    if (__sync_bool_compare_and_swap(&ctx->audio_flushed, 1, 0)) {
+        JNIEnv *env = _get_env(ctx);
+        if (env && ctx->callback_obj && ctx->on_audio_resume) {
+            (*env)->CallVoidMethod(env, ctx->callback_obj, ctx->on_audio_resume);
+        }
+    }
     audio_engine_decode(ctx->audio_engine, data->data, data->data_len,
                         (int)data->ct, (int64_t)data->ntp_time_local);
 }
@@ -218,11 +229,19 @@ static void _video_reset(void *cls, reset_type_t t) {
         raop_remove_hls_connections(ctx->raop);
     }
 }
-static void _audio_flush(void *cls) { LOGI("audio_flush"); }
+static void _audio_flush(void *cls) {
+    android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
+    LOGI("audio_flush");
+    ctx->audio_flushed = 1;
+    JNIEnv *env = _get_env(ctx);
+    if (!env || !ctx->callback_obj || !ctx->on_audio_flush) return;
+    (*env)->CallVoidMethod(env, ctx->callback_obj, ctx->on_audio_flush);
+}
 
 static void _audio_stop_coverart_rendering(void *cls) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
     LOGI("audio_teardown");
+    ctx->audio_flushed = 0;
     JNIEnv *env = _get_env(ctx);
     if (!env) return;
     (*env)->CallVoidMethod(env, ctx->callback_obj, ctx->on_audio_teardown);
