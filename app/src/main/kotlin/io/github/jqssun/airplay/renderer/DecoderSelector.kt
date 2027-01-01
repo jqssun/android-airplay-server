@@ -81,6 +81,9 @@ class DecoderSelector(private val ctx: Context) {
                 })
         }?.takeIf { _portraitSafe(w, h, it.videoCaps(mime)::isSizeSupported) }
 
+    // output that gl can't sample shows as black, so these draw straight to the display
+    fun needsDirect(info: MediaCodecInfo) = _inList(noGlSampling, info.name)
+
     fun adaptive(info: MediaCodecInfo, mime: String) = !_inList(noAdaptive, info.name) &&
         runCatching { info.getCapabilitiesForType(mime).isFeatureSupported(CodecCapabilities.FEATURE_AdaptivePlayback) }
             .getOrDefault(false)
@@ -187,6 +190,8 @@ class DecoderSelector(private val ctx: Context) {
         const val HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC
         private val qti = listOf("omx.qcom", "c2.qti")
         private val noAdaptive = listOf("omx.intel", "omx.mtk")
+        // rtd6748: "RTK_EGL: invalid size", pitch=0
+        private val noGlSampling = listOf("c2.realtek")
         private val vendorLowLatency = listOf(
             listOf("omx.hisi", "c2.hisi") to mapOf(
                 "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req" to 1,

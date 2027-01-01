@@ -36,7 +36,8 @@ class VideoRenderer(ctx: Context) {
     // to 1080p, so this is the only way to show 4K, and it saves a copy of every frame.
     // some TVs give the video plane only to a codec configured on a display surface, so a codec that
     // started without one stays with the pipeline
-    var directOutput = false
+    // null = only for decoders whose output the pipeline can't show
+    var directOutput: Boolean? = null
     private var direct = false
     private val held = ArrayList<Pair<ByteArray, Long>>()
     private var heldSince = 0L
@@ -161,7 +162,7 @@ class VideoRenderer(ctx: Context) {
                 }
                 held += data to ntpTimeNs
                 // the screen for a new session opens just after its first frame
-                if (directOutput && displaySurface?.isValid != true &&
+                if (_wantsDirect(isH265) && displaySurface?.isValid != true &&
                     SystemClock.elapsedRealtime() - heldSince < DISPLAY_WAIT_MS) return
             }
 
@@ -222,6 +223,9 @@ class VideoRenderer(ctx: Context) {
         return false
     }
 
+    private fun _wantsDirect(h265: Boolean) =
+        directOutput ?: (if (h265) hevcDecoder else avcDecoder)?.let(selector::needsDirect) ?: false
+
     private fun startCodec(h265: Boolean) {
         pipeline.start()
         pipeline.setVideoSize(videoWidth, videoHeight)
@@ -230,7 +234,7 @@ class VideoRenderer(ctx: Context) {
         val info = (if (h265) hevcDecoder else avcDecoder) ?: error("no decoder selected for $mime")
 
         firstFrameQueued = false
-        val screen = displaySurface?.takeIf { directOutput && it.isValid }
+        val screen = displaySurface?.takeIf { _wantsDirect(h265) && it.isValid }
         if (screen != null) {
             pipeline.detachDisplay()
             try {
