@@ -31,7 +31,7 @@ class VideoPipeline {
     private var aTex = 0
     private var uTexMatrix = 0
     private val texMatrix = FloatArray(16)
-    private var hasFrame = false
+    @Volatile private var hasFrame = false
 
     private var surfaceTexture: SurfaceTexture? = null
     var inputSurface: Surface? = null; private set
@@ -39,6 +39,7 @@ class VideoPipeline {
     @Volatile private var frameAvailable = false
     private var pendingDisplay: Surface? = null
     private var displayDirty = false
+    private var binding = false
     @Volatile private var videoW = 0
     @Volatile private var videoH = 0
 
@@ -54,6 +55,17 @@ class VideoPipeline {
         displayDirty = true
         lock.notifyAll()
     }
+
+    // returns once GL has let go of the display, so another producer can connect to it
+    fun detachDisplay() = synchronized(lock) {
+        pendingDisplay = null
+        displayDirty = true
+        lock.notifyAll()
+        while (running && (displayDirty || binding)) lock.wait()
+    }
+
+    // the last frame is out of date once the decoder has drawn elsewhere
+    fun forgetFrame() { hasFrame = false }
 
     fun setVideoSize(w: Int, h: Int) {
         videoW = w
@@ -95,6 +107,7 @@ class VideoPipeline {
                     newDisplay = pendingDisplay
                     displayChanged = true
                     displayDirty = false
+                    binding = true
                 }
                 if (running && frameAvailable) {
                     frameAvailable = false
@@ -102,7 +115,10 @@ class VideoPipeline {
                 }
             }
             if (!running) break
-            if (displayChanged) _bindDisplay(newDisplay)
+            if (displayChanged) {
+                _bindDisplay(newDisplay)
+                synchronized(lock) { binding = false; lock.notifyAll() }
+            }
             if (doFrame) _consumeAndDraw()
         }
         _releaseGl()
